@@ -1,0 +1,56 @@
+"""dsn_protocol — shared contract for the 4G -> VLM experiments.
+
+Import from here on both machines; never redefine these structures locally.
+See common/PROTOCOL.md for the human-readable specification.
+"""
+from .models import (  # noqa: F401
+    PROTOCOL_VERSION,
+    REFERENCE_ENCODE,
+    ClockSyncReply,
+    ClockSyncRequest,
+    ClockSyncResult,
+    ClockSyncSample,
+    Codec,
+    Detection,
+    EdgeTxRecord,
+    EncodeParams,
+    EpisodeAnnotation,
+    EpisodeSource,
+    ExperimentConfig,
+    FrameAck,
+    FrameMeta,
+    FrameSignals,
+    HealthReply,
+    ImageInfo,
+    LandmarkInstance,
+    NetworkContext,
+    PresenceAnswer,
+    PresenceItem,
+    ProbeAck,
+    ProbeMeta,
+    ProbeRecord,
+    QueryType,
+    RadioStats,
+    RoiMode,
+    RunFinish,
+    RunManifest,
+    SelectionResult,
+    ServerRxRecord,
+    SignalsReport,
+    SignTextAnswer,
+    Strategy,
+    TxStatus,
+    VariantRecord,
+    VlmCallRecord,
+    VlmConfig,
+    is_compatible,
+    load_experiment_config,
+    make_selection_id,
+    new_run_id,
+    sha256_file,
+    sha256_hex,
+    short_hash,
+)
+from .timing import elapsed_ms, mono_ns, wall_ms  # noqa: F401
+
+__version__ = PROTOCOL_VERSION

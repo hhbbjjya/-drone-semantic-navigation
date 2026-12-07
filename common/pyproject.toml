@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dsn-protocol"
+version = "1.0.0"
+description = "Shared contract between edge_client (Jetson Orin Nano) and vlm_server (RTX 5070 Ti) for the 4G -> VLM experiments"
+requires-python = ">=3.10"
+# OpenCV is intentionally NOT listed: on the Jetson, use the OpenCV that matches JetPack.
+# Installing opencv-python there can shadow the JetPack build (see edge_client/TASK_edge_client.md).
+dependencies = [
+    "pydantic>=2.5,<3",
+    "numpy>=1.21",
+    "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[tool.setuptools]
+packages = ["dsn_protocol"]
+
+[tool.setuptools.package-data]
+dsn_protocol = ["vocabulary.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,15 @@
+# Stage 3 (edge + server + real 4G): end-to-end validation of the f-and-g prediction.
+name: s3_e2e_ec3f_q50_le896
+stage: 3
+episodes: [ec3f_corridor_fwd_01]
+server_url: http://REPLACE_WITH_SERVER_TAILSCALE_IP:8000
+network_label: 4g_ec3f
+stage3:
+  selection_id: 0123456789ab   # replace with a real selection_id from Stage 0
+  encode: {codec: jpeg, quality: 50, long_edge: 896, roi_mode: full}
+  side_info: false             # true only for the side-information ablation
+  deadline_ms: 1500
+  drop_stale_ms: null          # e.g. 3000 to skip frames already older than this before sending
+  replay_speed: 1.0            # must stay 1.0 for real measurements
+  vlm_mode: offline            # online = server runs the VLM as frames arrive (to measure VLM queueing)
+notes: validation run; compare with compose.py prediction for the same selection and encode

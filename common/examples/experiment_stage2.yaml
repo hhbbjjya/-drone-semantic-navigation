@@ -1,0 +1,13 @@
+# Stage 2 (edge + real 4G): g = payload size -> delivery time. No VLM involved.
+name: s2_4g_ec3f_evening
+stage: 2
+server_url: http://REPLACE_WITH_SERVER_TAILSCALE_IP:8000
+network_label: 4g_ec3f
+stage2:
+  payload_kb: [10, 20, 50, 100, 200, 400, 800]
+  repeats_per_size: 30
+  interval_s: 1.0        # roughly the keyframe rate
+  shuffle_seed: 0        # sizes are sent in a shuffled order so time drift does not line up with size
+  iperf3_seconds: 10     # before and after the probe run (needs `iperf3 -s` on the server)
+  radio_poll_s: 5.0
+notes: repeat at different times of day; one run per condition per session, order randomised

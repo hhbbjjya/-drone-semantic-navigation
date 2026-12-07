@@ -1,0 +1,20 @@
+# Stage 1 (server, offline): f = image quality -> VLM recognition. No 4G involved.
+name: s1_pilot_ec3f
+stage: 1
+episodes: [ec3f_corridor_fwd_01]
+stage1:
+  selection_ids: []      # fill with ids from Stage 0; frames used = union of selections (+ stride frames)
+  frame_stride: 15       # also evaluate every 15th frame (0.5 s at 30 fps) so f does not depend on one strategy
+  variants:
+    long_edges: [null, 1280, 896, 640, 448]   # null = source resolution
+    jpeg_qualities: [90, 70, 50, 30, 15]
+    roi_modes: [full]                          # add detector_union for hypothesis H2
+    include_reference: true                    # png_ref_src_full = upper bound
+  queries: [presence, sign_text]
+  repeats: 1
+  repeat_subset_fraction: 0.1   # 10% of calls repeated 3x to measure VLM non-determinism
+  repeat_subset_repeats: 3
+  prompt_versions:
+    presence: presence-v1
+    sign_text: signtext-v1
+notes: pilot to check token behaviour, parse-failure rate and run time before the full sweep

@@ -1,0 +1,21 @@
+# Stage 0 (edge, offline): extract signals once, then sweep selection parameters.
+# Parameter names are validated against STRATEGY_PARAMS in dsn_protocol/models.py.
+name: s0_sweep_ec3f
+stage: 0
+episodes: [ec3f_corridor_fwd_01, ec3f_corridor_back_01]
+stage0:
+  sweeps:
+    - strategy: fixed
+      grid: {interval_s: [0.5, 1.0, 2.0, 4.0]}
+    - strategy: motion
+      grid: {disp_threshold_px: [20, 40, 80, 160]}
+      common: {min_gap_s: 0.3, max_gap_s: 5.0}
+    - strategy: yolo
+      grid: {novelty: [0.2, 0.4, 0.8]}
+      common: {conf_min: 0.35, min_gap_s: 0.3, max_gap_s: 5.0}
+    - strategy: stereo_hybrid
+      grid: {open_space_delta: [0.15, 0.3], novelty: [0.4, 0.8]}
+      common: {conf_min: 0.35, valid_ratio_min: 0.3, min_gap_s: 0.3, max_gap_s: 5.0}
+  # For fair comparison: for each strategy, binary-search its main threshold to hit these frame counts.
+  target_frames: [10, 20, 40]
+notes: first sweep on the 3F corridor recordings

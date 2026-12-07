@@ -1,0 +1,47 @@
+{
+  "protocol_version": "1.0.0",
+  "episode_id": "ec3f_corridor_fwd_01",
+  "video_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "fps": 30.0,
+  "n_frames": 900,
+  "vocabulary_version": "corridor-v1",
+  "annotator": "super_big_man",
+  "landmarks": [
+    {
+      "instance_id": "door_01",
+      "category": "door",
+      "wall_side": "left",
+      "identifiable": [[0, 210]]
+    },
+    {
+      "instance_id": "sign_315",
+      "category": "room_sign",
+      "wall_side": "left",
+      "identifiable": [[40, 200]],
+      "text": "EC315",
+      "legible": [[120, 190]]
+    },
+    {
+      "instance_id": "ext_01",
+      "category": "fire_extinguisher",
+      "wall_side": "right",
+      "identifiable": [[150, 420]]
+    },
+    {
+      "instance_id": "hose_01",
+      "category": "fire_hose_cabinet",
+      "wall_side": "right",
+      "identifiable": [[300, 520]],
+      "note": "partly occluded by a trash bin between frames 450 and 480"
+    },
+    {
+      "instance_id": "exit_01",
+      "category": "exit_sign",
+      "wall_side": "front",
+      "identifiable": [[600, 899]]
+    }
+  ],
+  "route_events": [
+    {"frame_idx": 640, "kind": "turn_left"}
+  ]
+}

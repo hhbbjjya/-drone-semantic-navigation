@@ -1,0 +1,110 @@
+{
+  "vocabulary_version": "corridor-v1",
+  "note": "Closed landmark vocabulary. Edit it to match your corridors BEFORE annotation starts; after that, any change means re-annotating. Changing it requires a PROTOCOL_VERSION bump.",
+  "categories": [
+    {
+      "id": "door",
+      "zh": "門",
+      "en": "door",
+      "description_en": "a door (wooden, metal or glass) leading to a room, stairwell or outside",
+      "yoloe_prompt": "door",
+      "has_text": false
+    },
+    {
+      "id": "room_sign",
+      "zh": "門牌",
+      "en": "room number sign",
+      "description_en": "a small plate or sign on or next to a door showing a room number or room name",
+      "yoloe_prompt": "room number sign",
+      "has_text": true
+    },
+    {
+      "id": "fire_extinguisher",
+      "zh": "滅火器",
+      "en": "fire extinguisher",
+      "description_en": "a portable fire extinguisher cylinder, usually red, on the floor, in a stand or on the wall",
+      "yoloe_prompt": "fire extinguisher",
+      "has_text": false
+    },
+    {
+      "id": "fire_hose_cabinet",
+      "zh": "消防栓箱",
+      "en": "fire hose cabinet",
+      "description_en": "a red wall-mounted cabinet that contains a fire hose, often labelled 消防栓",
+      "yoloe_prompt": "red fire hose cabinet",
+      "has_text": false
+    },
+    {
+      "id": "exit_sign",
+      "zh": "緊急出口標示",
+      "en": "emergency exit sign",
+      "description_en": "an illuminated green emergency exit sign with a running-person pictogram, usually above a door or near the ceiling",
+      "yoloe_prompt": "green emergency exit sign",
+      "has_text": false
+    },
+    {
+      "id": "elevator",
+      "zh": "電梯",
+      "en": "elevator",
+      "description_en": "elevator doors or an elevator call-button panel",
+      "yoloe_prompt": "elevator door",
+      "has_text": false
+    },
+    {
+      "id": "stairs",
+      "zh": "樓梯",
+      "en": "stairs",
+      "description_en": "a staircase or the entrance of a stairwell",
+      "yoloe_prompt": "staircase",
+      "has_text": false
+    },
+    {
+      "id": "water_dispenser",
+      "zh": "飲水機",
+      "en": "water dispenser",
+      "description_en": "a drinking-water dispenser machine",
+      "yoloe_prompt": "water dispenser",
+      "has_text": false
+    },
+    {
+      "id": "trash_bin",
+      "zh": "垃圾桶／回收桶",
+      "en": "trash bin",
+      "description_en": "a trash can or recycling bin",
+      "yoloe_prompt": "trash can",
+      "has_text": false
+    },
+    {
+      "id": "chair",
+      "zh": "椅子",
+      "en": "chair",
+      "description_en": "a chair, stool or bench for sitting",
+      "yoloe_prompt": "chair",
+      "has_text": false
+    },
+    {
+      "id": "bulletin_board",
+      "zh": "布告欄",
+      "en": "bulletin board",
+      "description_en": "a notice board or poster board mounted on a wall",
+      "yoloe_prompt": "bulletin board",
+      "has_text": false
+    },
+    {
+      "id": "window",
+      "zh": "窗戶",
+      "en": "window",
+      "description_en": "a window to the outside or into a room",
+      "yoloe_prompt": "window",
+      "has_text": false
+    },
+    {
+      "id": "person",
+      "zh": "人",
+      "en": "person",
+      "description_en": "a person",
+      "yoloe_prompt": "person",
+      "has_text": false
+    }
+  ]
+}
