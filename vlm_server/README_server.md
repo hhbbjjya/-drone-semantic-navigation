@@ -88,5 +88,5 @@ python -m pytest vlm_server/tests -q
 ## 待辦
 
 - [ ] **用真實走廊畫面重測 S0 延遲。** S0 用的是合成測試圖，模型一律回答 `{"objects": []}`（6 個 token），所以 S0 的延遲是下限。等人提供長邊 ≥ 1920 的走廊幀後執行：
-  `python -m vlm_server.tools.env_check --vlm-config vlm_server/config/vlm.yaml --framework-bin C:\modelsin\llama-b13065\llama-server.exe --image <走廊幀>`。
+  `python -m vlm_server.tools.env_check --vlm-config vlm_server/config/vlm.yaml --framework-bin C:\models\bin\llama-b13065\llama-server.exe --image <走廊幀>`。
   S3 估算 Stage 1 總時間時，要改用這次的結果。
