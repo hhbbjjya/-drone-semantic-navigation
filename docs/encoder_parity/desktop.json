@@ -1,0 +1,67 @@
+{
+  "protocol_version": "1.0.0",
+  "host": "desktop",
+  "platform": "Windows-10-10.0.26200-SP0",
+  "machine": "AMD64",
+  "python": "3.10.14",
+  "cv2_version": "5.1.0",
+  "numpy_version": "2.2.6",
+  "entries": [
+    {
+      "variant_key": "jpeg_q90_src_full",
+      "n_bytes": 535049,
+      "file_sha256": "11806960c4d03e023d3e52735991b076a5cac1a47d7857d295cf45c996e84755",
+      "pixels_sha256": "04fa284875af873102172db5ae0ff5a6ca683cfe7b766ad0e0f7b83329f46c76",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "variant_key": "jpeg_q50_src_full",
+      "n_bytes": 203497,
+      "file_sha256": "0f0798e8bc4d8d18243bc80b36f4a9ff9f6022ba5f395dc7134e964cd1f1db87",
+      "pixels_sha256": "bcf10742fd6e4cc4b4a63a08a89ef52a02aca3de733edc2dee1ecde4064e68db",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "variant_key": "jpeg_q15_src_full",
+      "n_bytes": 93792,
+      "file_sha256": "4beafb644683ed8947edc8d786ab3f424136864a90648f0280854b3b095e6492",
+      "pixels_sha256": "c04c4ecbd4f67f8577b3f84717f81cadff23604554b53afed67993a6f2701f18",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "variant_key": "jpeg_q90_le640_full",
+      "n_bytes": 159412,
+      "file_sha256": "e7b32d1fb842b66918aaaa71cf5e3b0303efc13b9cefe1dfd5dcb8e38c9fe6bb",
+      "pixels_sha256": "f8772b54ee5ced2dc567da29202b20133f14ff2d5794899161baa5359e09100d",
+      "width": 640,
+      "height": 360
+    },
+    {
+      "variant_key": "jpeg_q50_le640_full",
+      "n_bytes": 63569,
+      "file_sha256": "d8d56ad270e4a5941dc1259136b83d4f86d614b378b9d19e8cc36aa091a6dfcc",
+      "pixels_sha256": "5513911ddba6c23d9aa0c06c9ae51943e501b182e3874dfaa14ecb7d32ef4942",
+      "width": 640,
+      "height": 360
+    },
+    {
+      "variant_key": "jpeg_q15_le640_full",
+      "n_bytes": 30448,
+      "file_sha256": "506dba7c14064b77880a00f6ec2660e3d9dfe391607cf5b9c4ea93551c512ef5",
+      "pixels_sha256": "28fdb644534868b741513b94f0c0429ebeabf16788ed888e7ac68bba1500518f",
+      "width": 640,
+      "height": 360
+    },
+    {
+      "variant_key": "png_ref_src_full",
+      "n_bytes": 893738,
+      "file_sha256": "83db7f3c99f629dd885f8439d2d0ed9f02e904a29ea775c171af6ca7f8b20ae6",
+      "pixels_sha256": "cd8d29ad87d94dccbc5267fee350afd528e15a59501695718e7720118d301201",
+      "width": 1280,
+      "height": 720
+    }
+  ]
+}

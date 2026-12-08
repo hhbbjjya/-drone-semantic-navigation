@@ -1,0 +1,14 @@
+# 尚未定案：S0 實測後由人選定模型，再把選定的候選設定複製到這裡並凍結（TASK §1）。
+# 目前內容 = candidates/qwen3vl-8b-q8_0.yaml（規格的首選）。
+# S0 候選模型：Qwen3-VL-8B-Instruct，GGUF Q8_0（LLM）+ F16 mmproj（視覺編碼器），llama.cpp server。
+# 權重：C:/models/qwen3-vl-8b/（來源 huggingface.co/Qwen/Qwen3-VL-8B-Instruct-GGUF）
+# 啟動指令見 vlm_server/README_server.md。model_id 等於 llama-server 的 --alias，env_check 會比對。
+endpoint_kind: llamacpp
+base_url: http://127.0.0.1:8080/v1
+model_id: Qwen3-VL-8B-Instruct-Q8_0
+quantization: q8_0 (mmproj f16)
+structured_output: json_schema
+temperature: 0.0
+seed: 0
+max_tokens: 256
+image_resize_setting: "llama-server --image-min-tokens 16 --image-max-tokens 4096"

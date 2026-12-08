@@ -1,0 +1,10 @@
+# vlm_server（RTX 5070 Ti 桌機）的 pip 依賴。在 repo 根目錄、啟用 .venv 後：
+#   pip install -e ./common
+#   pip install -r vlm_server/requirements.txt
+#
+# VLM 本身不在這裡：它跑在獨立的推論框架（llama.cpp server），見 README_server.md。
+# 實際載入的版本以 data/env/server_env.json 為準。
+opencv-python==5.1.0.95
+numpy==2.2.6
+httpx>=0.29,<0.30
+pytest>=9

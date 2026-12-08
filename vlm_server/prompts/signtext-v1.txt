@@ -1,0 +1,6 @@
+You are looking at one image from a camera on a small drone in an indoor corridor.
+Task: read the text on every room number plate or door sign that is fully legible in this image.
+Rules:
+- Copy the text exactly as written (letters, digits, hyphens). Do not guess characters you cannot read.
+- If a sign is not fully legible, skip it. If none is legible, answer {"signs": []}.
+Answer with JSON only: {"signs": ["<text>", ...]}

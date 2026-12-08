@@ -1,0 +1,10 @@
+You are looking at one image from a camera on a small drone flying through an indoor corridor.
+Task: list every object from the category list below that is CLEARLY visible and identifiable in this image.
+Rules:
+- Use only category ids from the list. If you are not sure what an object is, do not list it.
+- side = where the object is in the image: "left", "center" or "right" third.
+- If the same category appears in several thirds, list it once per third.
+- If none are visible, answer {"objects": []}.
+Categories:
+{VOCABULARY}
+Answer with JSON only: {"objects": [{"category": "<id>", "side": "left|center|right"}]}
