@@ -60,3 +60,22 @@ AI 開發工具不能直接修改 `common/`。如果覺得合約需要改，請�
 - **影響**：無。
 - **建議的版本號**：patch
 - **決定**：
+
+### [2026-12-08] P6：Windows 上 `mono_ns()` 只有 15.6 ms 解析度，`wall_ms()` 也不保證 1 ms
+- **提出者**：vlm_server 的 AI（S1）
+- **要改什麼**：`dsn_protocol/timing.py`
+  - `mono_ns()` 改用 `time.perf_counter_ns()`。它在 Linux 上和 `monotonic` 一樣是 `CLOCK_MONOTONIC`；在 Windows 上是 `QueryPerformanceCounter`，解析度 100 ns。
+  - 另一個做法是不改程式，改成規定桌機用 Python ≥ 3.13。3.13 起 Windows 的 `time.monotonic()` 改用 QPC，`time.time()` 改用 `GetSystemTimePreciseAsFileTime`。
+- **為什麼**：桌機是 Python 3.10 + Windows 11，實測：
+  - `time.monotonic_ns()`（= `mono_ns()`）的實作是 `GetTickCount64()`，**每 15.625 ms 才跳一次**。桌機量的所有耗時（VLM 延遲、S0 的延遲表、之後 Stage 1 的 `latency_ms`）都被量化成 15.6 ms 的倍數。S0 的延遲中位數 94.0、109.0、141.0 ms 正好是 15.625 的 6、7、9 倍。
+  - `time.time_ns()`（= `wall_ms()`）的實作是 `GetSystemTimeAsFileTime()`，名義解析度 15.625 ms。目前實測是 0.5–1 ms，因為有別的程式調高了系統計時器，但這**不保證**。如果哪天變回 15.6 ms，`t2`/`t3` 和 clock sync 的誤差會超過 `CLOCK_QUANTISATION_MS = 1.0` 的假設。
+  - Nano（Linux）不受影響。
+- **目前的處理（沒有改 common/）**：
+  - `vlm_server` 在 env_check 和接收伺服器啟動時都會實測兩個時鐘的解析度，寫進 `server_env.json` 和每個 `manifest_server.json` 的 `host.clock_resolution`，並在終端機警告。
+  - S0 的延遲數字要視為 ±16 ms 精度。
+  - S1 的伺服器端只記 wall 時間點，不量耗時，所以 Stage 2/3 的 `rtt_ms` 不受影響（那是 Nano 量的）。
+- **影響**：
+  - 若改 `mono_ns()`：Nano 不用改程式，Linux 上的行為相同；桌機重跑 S0 的延遲量測即可。已產生的資料（只有 S0）不需要作廢，只是精度較低。
+  - 若改為要求 Python 3.13：桌機要重建 venv，並重跑編碼器指紋（OpenCV/numpy wheel 可能改變）。
+- **建議的版本號**：patch（`mono_ns()` 的介面和單位都不變）
+- **決定**：

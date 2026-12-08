@@ -221,6 +221,56 @@ def torch_info() -> dict[str, Any]:
     return info
 
 
+def measured_step_ms(fn: Callable[[], int], budget_s: float = 0.2, n_steps: int = 20) -> Optional[float]:
+    """Smallest observed increment of an integer-ns clock (busy-waits at most ``budget_s``).
+    None = the clock did not advance at all within the budget."""
+    import time as _time
+
+    deadline = _time.perf_counter() + budget_s
+    prev = fn()
+    steps: list[int] = []
+    while len(steps) < n_steps and _time.perf_counter() < deadline:
+        v = fn()
+        if v != prev:
+            steps.append(v - prev)
+            prev = v
+    return round(min(steps) / 1e6, 4) if steps else None
+
+
+def clock_resolution() -> dict[str, Any]:
+    """What dsn_protocol.timing.wall_ms / mono_ns actually resolve on this machine."""
+    import time as _time
+
+    from dsn_protocol.timing import mono_ns
+
+    out: dict[str, Any] = {}
+    for name, fn in (("time", _time.time_ns), ("monotonic", mono_ns)):
+        info = _time.get_clock_info(name)
+        out[name] = {
+            "implementation": info.implementation,
+            "nominal_resolution_ms": round(info.resolution * 1000, 4),
+            "measured_step_ms": measured_step_ms(fn, budget_s=0.2 if name == "time" else 0.1),
+        }
+    return out
+
+
+CLOCK_STEP_LIMIT_MS = 1.0  # PROTOCOL 2.3 assumes 1 ms quantisation
+
+
+def clock_problems(res: dict[str, Any]) -> list[str]:
+    msgs = []
+    for name, what in (("time", "wall_ms() timestamps (t2/t3, clock sync)"), ("monotonic", "mono_ns()/elapsed_ms() durations")):
+        r = res.get(name) or {}
+        step = r.get("measured_step_ms")
+        coarse = r.get("nominal_resolution_ms", 0) > CLOCK_STEP_LIMIT_MS
+        if step is None or step > CLOCK_STEP_LIMIT_MS or coarse:
+            msgs.append(
+                f"{name} clock ({r.get('implementation')}) nominal {r.get('nominal_resolution_ms')} ms, measured step {step} ms: "
+                f"{what} may be quantised coarser than 1 ms (see common/PROPOSALS.md P6)"
+            )
+    return msgs
+
+
 def git_info() -> dict[str, Any]:
     commit = run_cmd(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"]).stdout.strip()
     status = run_cmd(["git", "-C", str(REPO_ROOT), "status", "--porcelain"]).stdout
@@ -253,6 +303,7 @@ def collect_env(c: Collector) -> dict[str, Any]:
         "packages": dist_versions(["dsn-protocol", "pydantic", "httpx", "PyYAML", "opencv-python", "numpy"]),
         "protocol_version": PROTOCOL_VERSION,
         "git": c.probe("env.git", git_info),
+        "clock_resolution": c.probe("env.clock_resolution", clock_resolution),
     }
 
 
@@ -585,6 +636,8 @@ def assess(r: dict[str, Any], c: Collector) -> None:
     gpus = env.get("gpus") or []
     if gpus and gpus[0]["compute_cap"] != BLACKWELL_COMPUTE_CAP:
         c.warn(f"GPU compute capability {gpus[0]['compute_cap']} != {BLACKWELL_COMPUTE_CAP} (expected RTX 5070 Ti)")
+    for msg in clock_problems(env.get("clock_resolution") or {}):
+        c.warn(msg)
     t = env.get("torch")
     if t and t.get("cuda_available") and not any(a.endswith("_120") for a in t.get("arch_list", [])):
         c.problem("env.torch", f"torch {t['version']} has no sm_120 kernels", "install a torch build for CUDA >= 12.8 (cu128 wheels)")

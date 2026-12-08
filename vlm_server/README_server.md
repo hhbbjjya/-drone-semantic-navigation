@@ -77,16 +77,78 @@ python -m vlm_server.tools.env_check --vlm-config vlm_server/config/vlm.yaml `
 - `--strict`：有任何 problem 時，exit code 為 1。
 - 編碼器一致性的結果寫在 `docs/encoder_parity/README.md`。
 
+## S1：接收伺服器（Stage 2／3）
+
+```
+python -m vlm_server.receiver --mode offline --port 8000     # 只收、不推論
+python -m vlm_server.receiver --mode online  --port 8000     # 收到的幀排進佇列，背景做 presence 查詢（llama-server 要先開）
+python -m vlm_server.receiver --mode mock    --port 8000     # 測試用；所有 run 都標 mock: true，不產生任何 VLM 輸出
+```
+
+- 啟動時會印出本機所有 IPv4 位址，Tailscale 的 100.x 位址會標記出來；找不到 Tailscale 位址時會警告。
+- 資料寫到 `data/runs/<run_id>/`：
+  - `manifest_edge.json`：收到的內容原封不動存下。
+  - `manifest_server.json`
+  - `server_rx.csv`
+  - `frames/<frame_idx:06d>.<jpg|png>`：收到的位元組原封不動存下。
+  - `vlm_calls.jsonl`：只有 online 模式才有。
+- `--keep-alive-s`（預設 600）：uvicorn 預設 5 秒就關閉閒置連線。在 4G 上重新建立 TCP 連線，會把額外的往返時間算進下一次上傳的 `rtt_ms`，所以要設得比任何兩次上傳的間隔都長。
+- online 模式啟動時會確認 llama-server 可以連線，而且 model id 和 `vlm.yaml` 一致；不符就直接結束，不會降級成 offline。
+- run 的 `config.stage3.vlm_mode` 必須和伺服器的 `--mode` 一致，否則 `/start` 回 422（避免「以為有跑 VLM，其實沒有」）。
+
+**錯誤碼**（PROTOCOL §4）：
+
+| 狀況 | 回應 |
+|---|---|
+| `protocol_version` 主版本不同 | 409，在完整驗證之前就檢查 |
+| JSON 或 multipart 格式錯誤、驗證失敗、mock 旗標不一致、`vlm_mode` 和伺服器模式不一致 | 422 |
+| run 還沒 start | 404 |
+| sha256 或 n_bytes 不符 | 400。回應內容仍是 `FrameAck`（`sha256_ok=false`），而且會寫一列 server_rx，但不存檔 |
+| run 重複 start、run 已 finish、同一個 `frame_idx` 送第二次 | 409，附說明 |
+
+**時間戳**：
+
+- `t2_headers`：純 ASGI middleware 記錄（`receiver/middleware.py`）。
+- `t2_body`：endpoint 把整個 body 讀完之後立刻記錄。
+- `t3`：幀存檔完成、回覆前一刻。
+- `server_rx.csv` 在回覆送出後才寫入（背景工作），所以寫 CSV 的時間不會算進 t2 到 t3 之間。
+
+**時鐘解析度警告**：Windows + Python 3.10 的 `mono_ns()` 只有 15.6 ms 解析度，`wall_ms()` 的名義解析度也是 15.6 ms。伺服器啟動時會實測並警告，實測結果記錄在 manifest 的 `host.clock_resolution`。詳見 `common/PROPOSALS.md` P6。
+
+### iperf3 伺服器（Stage 2 的上行測速）
+
+```
+iperf3 -s          # 預設 5201 埠；iperf3 已用 winget 安裝（ar51an.iPerf3）
+```
+
+### Windows 防火牆：8000 和 5201 只對 Tailscale 開放（要用**系統管理員** PowerShell 執行）
+
+```
+New-NetFirewallRule -DisplayName "dsn receiver 8000 (Tailscale only)" -Direction Inbound -Action Allow `
+  -Protocol TCP -LocalPort 8000 -InterfaceAlias Tailscale -Profile Any
+New-NetFirewallRule -DisplayName "dsn iperf3 5201 (Tailscale only)" -Direction Inbound -Action Allow `
+  -Protocol TCP -LocalPort 5201 -InterfaceAlias Tailscale -Profile Any
+# 檢查：不能有其他規則在別的介面放行 python.exe / iperf3.exe
+# （第一次監聽時，Windows 可能跳出「允許存取」對話框，自動建立對所有介面放行的程式規則）
+Get-NetFirewallApplicationFilter | Where-Object Program -match 'python.exe|iperf3.exe' | Get-NetFirewallRule |
+  Select-Object DisplayName, Direction, Action, Enabled, Profile
+# 看到 Action=Allow 的規則就停用：Disable-NetFirewallRule -DisplayName "<名稱>"
+```
+
+Windows 防火牆預設擋掉所有 inbound 連線，所以只要加上面兩條 Allow 規則，並且沒有其他放行規則，8000 和 5201 就只有 Tailscale 介面連得進來。
+
 ## 測試
 
 ```
 python -m pytest vlm_server/tests -q
 ```
 
-測試用 `vlm_server/tests/fake_vlm.py`（httpx MockTransport 假伺服器），不需要 GPU，也不需要 llama.cpp。
+測試用 `vlm_server/tests/fake_vlm.py`（httpx MockTransport 假伺服器），不需要 GPU，也不需要 llama.cpp。S1 的契約測試（`test_receiver.py`）用 FastAPI `TestClient`。
 
 ## 待辦
 
 - [ ] **用真實走廊畫面重測 S0 延遲。** S0 用的是合成測試圖，模型一律回答 `{"objects": []}`（6 個 token），所以 S0 的延遲是下限。等人提供長邊 ≥ 1920 的走廊幀後執行：
   `python -m vlm_server.tools.env_check --vlm-config vlm_server/config/vlm.yaml --framework-bin C:\models\bin\llama-b13065\llama-server.exe --image <走廊幀>`。
   S3 估算 Stage 1 總時間時，要改用這次的結果。
+- [ ] **防火牆規則**（見上方 S1 一節，要用系統管理員權限）：AI 沒有系統管理員權限，無法建立或檢查。
+- [ ] **時鐘解析度**：等人決定 PROPOSALS P6（改 `mono_ns()`，或桌機改用 Python ≥ 3.13）。

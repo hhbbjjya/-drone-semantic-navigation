@@ -134,3 +134,18 @@ def test_parse_llamacpp_version():
     assert ec.parse_llamacpp_version("version: 1.1.1-dev (build 13065, commit 5bc3f57a4)\nbuilt with Clang") == {"version": "1.1.1-dev", "build_number": 13065, "build_commit": "5bc3f57a4"}
     assert ec.parse_llamacpp_version("version: 4589 (a1b2c3d)")["build_number"] == 4589
     assert ec.parse_llamacpp_version("garbage")["build_number"] is None
+
+
+def test_clock_problems_flags_coarse_clocks():
+    fine = {"implementation": "x", "nominal_resolution_ms": 0.0001, "measured_step_ms": 0.001}
+    coarse = {"implementation": "GetTickCount64()", "nominal_resolution_ms": 15.625, "measured_step_ms": 15.0}
+    assert ec.clock_problems({"time": fine, "monotonic": fine}) == []
+    msgs = ec.clock_problems({"time": fine, "monotonic": coarse})
+    assert len(msgs) == 1 and "mono_ns" in msgs[0]
+    assert len(ec.clock_problems({"time": {**fine, "measured_step_ms": None}, "monotonic": fine})) == 1
+
+
+def test_measured_step_of_a_fake_clock():
+    ticks = iter(range(0, 10**12, 2_000_000))
+    assert ec.measured_step_ms(lambda: next(ticks)) == 2.0
+    assert ec.measured_step_ms(lambda: 5, budget_s=0.01) is None
