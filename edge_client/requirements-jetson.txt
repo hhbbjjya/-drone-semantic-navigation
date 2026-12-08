@@ -1,0 +1,8 @@
+# edge_client（Jetson Orin Nano）的 pip 依賴。在 repo 根目錄、啟用 .venv 後：
+#   pip install -e ./common
+#   pip install -r edge_client/requirements-jetson.txt
+#
+# torch、TensorRT、cv2 不列在這裡（TASK §4）：它們必須和本機 JetPack 版本一致，安裝方式寫在 README_edge.md。
+# numpy 用系統版（經由 --system-site-packages）；這一行只是防止 pip 把它升到 2.x。
+# 實際載入的版本以 data/env/edge_env.json 為準，之後的里程碑新增套件時在這裡釘版本。
+numpy<2

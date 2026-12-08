@@ -1,0 +1,25 @@
+# Edge-local transport settings for Stage 2 / Stage 3 (validated by edge_client/transport/settings.py).
+# Copied into the manifest notes of every run. See PROPOSALS P7 for why this is not in common/.
+
+# Interface the 4G traffic must use: `ip route get 1.1.1.1` has to report it (checked unless
+# network_label is "lan"/"lan_*"). UNVERIFIED: no modem was attached when this was written;
+# set it after plugging the modem in (`ip -br link`, e.g. wwan0 / usb0 / enx...).
+interface: null
+
+read_timeout_s: 30.0       # requests read timeout; the connect timeout is fixed at 5 s (TASK E4)
+clock_sync_n: 16           # PROTOCOL 2.3
+tailscale_ping_count: 5    # preflight: `tailscale ping -c 5 <server>`
+ping_count: 20             # Stage 2: ping x20 before and after the probes
+ping_interval_s: 1.0
+iperf3_port: 5201
+
+radio:
+  backend: none            # mmcli | at | hilink | none — pick after identifying the modem (E0: mmcli -L, lsusb)
+  mmcli_modem: "0"
+  mmcli_signal_rate_s: 5
+  at_port: /dev/ttyUSB2    # Quectel: usually the 3rd ttyUSB is the AT port (UNVERIFIED)
+  at_baud: 115200
+  at_vendor: quectel
+  at_timeout_s: 2.0
+  hilink_url: http://192.168.8.1
+  hilink_timeout_s: 3.0
