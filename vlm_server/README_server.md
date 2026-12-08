@@ -11,7 +11,9 @@ pip install -e ./common
 pip install -r vlm_server/requirements.txt
 ```
 
-## 推論框架：llama.cpp server（S0 選定的框架，模型待人決定）
+## 推論框架：llama.cpp server
+
+**主實驗模型（2026-12-08 由人決定，已凍結）：Qwen3-VL-8B-Instruct-Q8_0**，設定在 `config/vlm.yaml`。Stage 1 開始後不得更換。4B 的設定保留在 `config/candidates/qwen3vl-4b-q8_0.yaml`，供之後的「模型大小 × 壓縮」對照實驗使用。
 
 - 版本：llama.cpp **b13065**（`version: 1.1.1-dev (build 13065, commit 5bc3f57a4)`），官方 Windows 版本 `llama-b13065-bin-win-cuda-13.5-x64.zip` 加 `cudart-llama-bin-win-cuda-13.5-x64.zip`，解壓到 `C:\models\bin\llama-b13065\`。
   - 選 CUDA 13.5 版本，不選 12.4 版本：5070 Ti 是 sm_120，需要 CUDA 12.8 以上。驅動程式 616.92 支援 CUDA 13.4 UMD；`llama-server --list-devices` 可以看到 `CUDA0: NVIDIA GeForce RTX 5070 Ti`。
@@ -51,6 +53,17 @@ C:\models\bin\llama-b13065\llama-server.exe `
 
 上面兩個 image 參數的原文寫在 `vlm.yaml` 的 `image_resize_setting`。
 
+### 為什麼 `--image-min-tokens` 是 16，而不是 llama.cpp 建議的 1024（2026-12-08 由人決定）
+
+llama-server 啟動時會警告：「Qwen-VL models require at minimum 1024 image tokens to function correctly on grounding tasks」。如果照建議設成 1024，長邊約 1024 以下的影像（1024×576 約 576 個 token）會在進模型前被框架**放大**。
+
+本研究維持 16，理由有兩個：
+
+1. **解析度是本研究的自變數。** 框架不可以縮放影像，放大和縮小都不行，否則「送出的解析度」就不等於「模型看到的解析度」，f 曲線會被框架的行為污染。
+2. **我們不做 grounding。** 只判斷物體在影像的左、中、右三等分，不要求精確定位框。
+
+S0 已驗證：在這組設定下，每個解析度的影像 token 數都等於原尺寸應有的數量加 2（`round(w/32)×round(h/32)+2`），256 到 1920 都一樣，代表框架完全沒有縮放。
+
 ## S0：環境檢查
 
 ```
@@ -71,3 +84,9 @@ python -m pytest vlm_server/tests -q
 ```
 
 測試用 `vlm_server/tests/fake_vlm.py`（httpx MockTransport 假伺服器），不需要 GPU，也不需要 llama.cpp。
+
+## 待辦
+
+- [ ] **用真實走廊畫面重測 S0 延遲。** S0 用的是合成測試圖，模型一律回答 `{"objects": []}`（6 個 token），所以 S0 的延遲是下限。等人提供長邊 ≥ 1920 的走廊幀後執行：
+  `python -m vlm_server.tools.env_check --vlm-config vlm_server/config/vlm.yaml --framework-bin C:\modelsin\llama-b13065\llama-server.exe --image <走廊幀>`。
+  S3 估算 Stage 1 總時間時，要改用這次的結果。
