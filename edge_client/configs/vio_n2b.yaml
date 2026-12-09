@@ -1,0 +1,25 @@
+# N2b: SG2Loc query packets from the N2 VIO trajectory (edge_client.vio.make_query_packets).
+n2_config: edge_client/configs/vio_n2.yaml      # recording, calibration, corridor window, converted input
+n2_runs:
+  A: outputs/n2/n2_A_20261209T063525Z
+  B: outputs/n2/n2_B_20261209T063922Z
+variant: null            # set by a human (A|B). null = pick the run with the smaller corridor height drift
+output_root: outputs/n2b
+
+keyframes:               # both policies are produced, each as its own run directory
+  time_1s: {every_s: 1.0}
+  dist_0p5m: {every_m: 0.5}   # Euclidean camera displacement (3D) since the previous keyframe
+
+image_encode: {codec: png}    # lossless; via dsn_protocol.encode.encode_image (gray replicated to BGR)
+
+px4_attitude:
+  file: pixhawk/wire.mavlink   # raw MAVLink capture inside the recording
+  sysid: 1
+  compid: 1
+  max_gap_ms: 50               # no PX4 g_C if the nearest ATTITUDE_QUATERNION samples are further apart
+
+sg2loc_noise:                  # SG2Loc motion-noise assumption to check against
+  translation_m: 0.05
+  rotation_rad: 0.05
+  percentile: 68
+plausible_speed_m_s: 2.0       # handheld walking upper bound used to flag implausible keyframe increments
