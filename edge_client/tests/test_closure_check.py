@@ -4,7 +4,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from edge_client.vio.closure_check import closure, corridor_axes, drift_corrected, scale_errors, verdict
+from edge_client.vio.closure_check import (closure, combined_error, corridor_axes, drift_corrected, lateral_difference,
+                                           scale_errors, straight_scale, verdict)
 
 SCALE = 1.05
 V_BIAS = np.array([0.02, -0.01])          # m/s, constant drift velocity
@@ -55,3 +56,37 @@ def test_axes_orientation_and_verdict() -> None:
     assert verdict(0.03, None, 0.05).startswith("無法確定")
     assert verdict(0.03, 0.04, 0.05) == "水平分量在代理意義上滿足 SG2Loc 的 0.05 m"
     assert verdict(0.06, 0.01, 0.05) == "水平分量不滿足 SG2Loc 的 0.05 m"
+
+
+def test_door_to_turn_scale_and_lateral_difference() -> None:
+    t, xy, _ = synthetic()
+    k_turn = 600                                                 # t = T_LEG, along = L
+    corr = drift_corrected(t, xy, t[0], t[-1], xy[-1] - xy[0])
+    sc = straight_scale(corr[0], corr[k_turn], L + 0.0, [1.0, 1.0])
+    true_turn = np.hypot(L, 0.3 * np.sin(np.pi))                 # lateral 0 at the turn
+    assert sc["k"] == pytest.approx(SCALE * true_turn / L - 1, abs=1e-9)
+    assert sc["k_range_worst"][0] == pytest.approx((SCALE * L - (L + 2)) / (L + 2))
+    assert sc["k_range_worst"][1] == pytest.approx((SCALE * L - (L - 2)) / (L - 2))
+    raw = straight_scale(xy[0], xy[k_turn], L, [1.0, 1.0])
+    assert abs(raw["k"] - 0.05) > 0.02                           # the drift biases the uncorrected k
+
+    # lateral: true wander is +0.3 sin outbound and -0.3 sin on the return (same along position), so the true
+    # dl(along) = -0.6 sin(pi along / L); after drift correction dl must match it (VIO scale 1.05 included)
+    _, s_ax, l_ax = corridor_axes(corr, corr[k_turn] - corr[0])
+    ob, bk = t <= T_LEG, t > T_LEG
+    d_cor = lateral_difference(corr @ s_ax, corr @ l_ax, ob, bk, 1.0)
+    sc_ = np.array(d_cor["s_m"])
+    expected = -0.6 * SCALE * np.sin(np.pi * sc_ / (SCALE * L))
+    assert np.allclose(d_cor["dl_m"], expected, atol=0.05)
+    _, s_r, l_r = corridor_axes(xy, xy[k_turn] - xy[0])
+    d_raw = lateral_difference(xy @ s_r, xy @ l_r, ob, bk, 1.0)
+    # drift perpendicular to the corridor * time difference between legs, which shrinks to 0 at the turn
+    assert abs(d_raw["slope_deg"]) > 1.0
+
+
+def test_combined_error() -> None:
+    c = combined_error(0.03, 0.6, 0.04, [1, 2], 0.05)
+    assert c["per_dt"][0]["rss_m"] == pytest.approx(np.hypot(0.018, 0.04))
+    assert c["per_dt"][1]["worst_m"] == pytest.approx(2 * 0.058)
+    assert c["max_dt_below_thr_rss_s"] == pytest.approx(0.05 / np.hypot(0.018, 0.04))
+    assert c["max_dt_below_thr_worst_s"] == pytest.approx(0.05 / 0.058)

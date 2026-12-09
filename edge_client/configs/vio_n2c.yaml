@@ -6,7 +6,7 @@ n2b_keyframes: outputs/n2b/n2b_A_time_1s_20261209T065041Z/query_packets.jsonl   
 output_root: outputs/n2c
 
 door:                    # lab door: leave (t_in) and return (t_out); chosen from images, see the collages
-  status: candidate      # -> "confirmed" after a human checks door_in.jpg / door_out.jpg
+  status: confirmed      # human, 2026-12-09: t_in 54.0 s and t_out 245.5 s are the same lab door
   t_in_s: 54.0           # first frame looking out through the opened doorway into the corridor (outbound)
   t_out_s: 245.5         # back at the same door from the corridor side, door being opened
   width_uncertainty_m: 0.5        # task: the walker may pass the door +-0.5 m apart
@@ -19,11 +19,25 @@ landmarks:               # outbound fixed objects; t_s = last frame in which the
   - {id: D4, t_s: 99.5, side: left, what: "左牆低扶手的起點（靠實驗室那一端）"}
   - {id: D5, t_s: 125.0, side: left, what: "走廊盡頭：左牆結束、樓梯欄杆開始處（走廊轉入大廳）"}
 
+turn_point:              # T = outbound turnaround; t_s = t_turn found by closure_check (max s), human-designated
+  id: T
+  t_s: 148.33
+  recall_uncertainty_m: 1.0       # human remembers where the turnaround was (+-1 m)
+
+door_to_turn:            # phase 2, human measurement: lab door -> outbound turnaround, straight line
+  d_m: 52.45
+  method: null                    # human left the method blank ("量法：__"); unknown
+  method_uncertainty_m: null      # unknown because the method is unknown; not included in any range below
+
 measured_pairs: null     # phase 2, filled by a human from a laser range finder, e.g. {"D3-D5": 31.20}
 corridor_width_m: null   # phase 2, from a human; null = not measured
 
 per_step_threshold_m: 0.05      # SG2Loc translation noise assumption (do not change)
+combined_dt_s: [1, 2, 3, 5]     # item 4: keyframe spacings for the combined scale+drift error
+lateral_bin_m: 1.0              # item 2: s bin width for the outbound/return lateral difference
+turn_half_window_s: 10.0        # item 3: 1 s rotation windows within t_turn +- this
 collage:
   door_half_window_s: 2.0
   door_step_s: 0.25
+  turn_half_window_s: 2.0
   landmark_offsets_s: [-1.0, -0.5, 0.0, 0.5, 1.0]

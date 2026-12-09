@@ -9,3 +9,5 @@ numpy<2
 # N2 (edge_client.vio)：metrics 用 scipy 的 Rotation/Slerp；設定檔用 PyYAML。版本為本機 .venv 實測版本。
 scipy==1.11.4
 PyYAML==6.0.1
+# N2c (edge_client.vio.closure_check)：Δl(s) 圖。用系統的 python3-matplotlib（--system-site-packages），本機實測 3.6.3。
+matplotlib==3.6.3
