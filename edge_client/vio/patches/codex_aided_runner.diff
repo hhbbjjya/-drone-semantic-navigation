@@ -1,0 +1,297 @@
+--- /home/airs/Documents/Codex/2026-12-01/d/work/stereo.cpp	2026-12-01 17:15:49.604000000 +0800
++++ /home/airs/Documents/Codex/2026-12-02/g/work/converge/aided-stationary.cpp	2026-12-02 21:45:27.716000000 +0800
+@@ -6,11 +6,16 @@
+ #include "io/RosbagReader.h"
+ #include "state/Propagator.h"
+ #include "state/State.h"
++#include "state/StateHelper.h"
+ #include "types/IMU.h"
+ #include "utils/opencv_yaml_parse.h"
+ #include "utils/sensor_data.h"
+ 
+ #include <chrono>
++#include <sstream>
++#include <filesystem>
++#include <opencv2/imgcodecs.hpp>
++#include "utils/quat_ops.h"
+ #include <deque>
+ #include <fstream>
+ #include <iomanip>
+@@ -18,9 +23,44 @@
+ #include <limits>
+ #include <stdexcept>
+ 
++
++extern "C" void openvins_velocity_mode(int mode);
++struct Motion {
++    double start, end, inliers, tracked, error, spread;
++    bool stationary;
++    Eigen::Vector3d rotation, translation;
++};
++std::vector<Motion> read_motion(const std::string &file) {
++    std::ifstream f(file);
++    if (!f) throw std::runtime_error("cannot open motion file");
++    std::string line;
++    std::getline(f,line);
++    std::vector<Motion> result;
++    while (std::getline(f,line)) {
++        std::replace(line.begin(),line.end(),',',' ');
++        std::istringstream s(line);
++        double segment;
++        Motion m;
++        if (!(s >> m.start >> m.end >> segment >> m.inliers >> m.tracked >> m.error >> m.spread
++               >> m.rotation[0] >> m.rotation[1] >> m.rotation[2]
++               >> m.translation[0] >> m.translation[1] >> m.translation[2]))
++            throw std::runtime_error("invalid motion record");
++        m.stationary=segment<0;
++        result.push_back(m);
++    }
++    return result;
++}
++
+ int main(int argc, char** argv) {
+     bool include_zupt_start = false;
+     const char* audit_path = nullptr;
++    const char* seed_path = nullptr;
++    bool right_only = false;
++    const char *motion_path = nullptr;
++    const char *export_path = nullptr;
++    const char *audit_motion_path = nullptr;
++    double velocity_sigma = 0.15;
++    double export_period = 3.0;
+     int argument = 5;
+     while (argument < argc) {
+         const std::string option = argv[argument++];
+@@ -28,6 +68,20 @@
+             include_zupt_start = true;
+         } else if (option == "--audit-updates" && !audit_path && argument < argc) {
+             audit_path = argv[argument++];
++        } else if (option == "--seed-state" && !seed_path && argument < argc) {
++            seed_path = argv[argument++];
++        } else if (option == "--motion" && argument < argc) {
++            motion_path = argv[argument++];
++        } else if (option == "--export" && argument < argc) {
++            export_path = argv[argument++];
++        } else if (option == "--motion-audit" && argument < argc) {
++            audit_motion_path = argv[argument++];
++        } else if (option == "--velocity-sigma" && argument < argc) {
++            velocity_sigma = std::stod(argv[argument++]);
++        } else if (option == "--export-period" && argument < argc) {
++            export_period = std::stod(argv[argument++]);
++        } else if (option == "--right-only") {
++            right_only = true;
+         } else {
+             argument = -1;
+             break;
+@@ -42,9 +96,20 @@
+         auto parser = std::make_shared<ov_core::YamlParser>(argv[1]);
+         ov_msckf::VioManagerOptions options;
+         options.print_and_load(parser);
+-        if (!parser->successful() || options.state_options.num_cameras != 2) {
+-            throw std::runtime_error("expected a valid monocular estimator config");
++        const int cameras = options.state_options.num_cameras;
++        if (!parser->successful() || (cameras != 1 && cameras != 2)) {
++            throw std::runtime_error("expected a valid mono or stereo estimator config");
+         }
++        const int width = options.camera_intrinsics.at(0)->w();
++        const int height = options.camera_intrinsics.at(0)->h();
++        Eigen::Matrix<double, 17, 1> seed;
++        if (seed_path) {
++            std::ifstream input(seed_path);
++            for (int i = 0; i < seed.size(); i++) {
++                if (!(input >> seed[i])) throw std::runtime_error("invalid seed state file");
++            }
++        }
++        bool did_seed = false;
+         options.num_opencv_threads = 1;
+         options.use_multi_threading_pubs = false;
+         options.use_multi_threading_subs = false;
+@@ -75,6 +140,27 @@
+         std::deque<ov_core::CameraData> pending;
+         const auto state = estimator.get_state();
+         const auto propagator = estimator.get_propagator();
++
++        auto camera_to_imu = state->_calib_IMUtoCAM.at(0);
++        std::deque<ov_core::ImuData> recent_imu;
++        const auto motions = motion_path ? read_motion(motion_path) : std::vector<Motion>{};
++        size_t motion_index = 0;
++        double last_export = unset;
++        std::ofstream frames, points, motion_audit;
++        if (export_path) {
++            std::filesystem::create_directories(std::string(export_path) + "/frames");
++            frames.open(std::string(export_path) + "/frames.csv");
++            points.open(std::string(export_path) + "/points.csv");
++            if (!frames || !points) throw std::runtime_error("cannot open feature export");
++            frames << "timestamp_ns,px,py,pz,qx,qy,qz,qw,point_count\n" << std::fixed << std::setprecision(9);
++            points << "timestamp_ns,track_id,u,v,x,y,z,depth,reprojection_px\n" << std::fixed << std::setprecision(6);
++        }
++        if (audit_motion_path) {
++            motion_audit.open(audit_motion_path);
++            if (!motion_audit) throw std::runtime_error("cannot open velocity audit");
++            motion_audit << "camera_s,used,gyro_error_rad,speed_measured,prior_speed,posterior_speed,innovation_m_s\n"
++                         << std::fixed << std::setprecision(9);
++        }
+         auto drain = [&] {
+             // OpenVINS interpolates an IMU sample across the camera update time.
+             while (!pending.empty() &&
+@@ -88,8 +174,128 @@
+                     has_prediction = propagator->fast_state_propagate(state, camera_time, predicted_state, covariance);
+                     propagator->invalidate_cache();
+                 }
++                if (seed_path && !did_seed && camera_time + 1e-7 < seed[0]) {
++                    timing << camera_time << ",0.0,0,0\n";
++                    pending.pop_front();
++                    continue;
++                }
++                if (seed_path && !did_seed) {
++                    seed[0] = camera_time;
++                    estimator.initialize_with_gt(seed);
++                    Eigen::Matrix<double, 15, 15> covariance = Eigen::Matrix<double, 15, 15>::Identity() * 0.02 * 0.02;
++                    covariance.block<3,3>(0,0) *= 4;
++                    covariance.block<3,3>(3,3) *= 6.25;
++                    covariance.block<3,3>(6,6) *= 400;
++                    ov_msckf::StateHelper::set_initial_covariance(state, covariance, {state->_imu});
++                    did_seed = true;
++                }
+                 auto start = std::chrono::steady_clock::now();
+                 estimator.feed_measurement_camera(pending.front());
++                if (export_path && camera_time - last_export >= export_period && estimator.initialized()) {
++                    double active_time = -1;
++                    std::unordered_map<size_t, Eigen::Vector3d> xyz, uvd;
++                    estimator.get_active_tracks(active_time, xyz, uvd);
++                    if (std::abs(active_time-camera_time) < 1e-7 && !uvd.empty()) {
++                        const auto key = std::llround(camera_time*1e9);
++                        const Eigen::Matrix3d R_GI = state->_imu->Rot();
++                        const Eigen::Matrix3d R_IC = camera_to_imu->Rot();
++                        const Eigen::Vector3d p = state->_imu->pos();
++                        size_t n = 0;
++                        for (const auto &[id, uv] : uvd) {
++                            auto it = xyz.find(id);
++                            if (it == xyz.end() || !it->second.allFinite() || !uv.allFinite()) continue;
++                            const Eigen::Vector3d local = R_IC * R_GI * (it->second-p) + camera_to_imu->pos();
++                            if (local.z() < .18 || local.z() > 15.) continue;
++                            const Eigen::Vector2d pred = state->_cam_intrinsics_cameras.at(0)->distort_d(local.head<2>()/local.z());
++                            const double error = (pred-uv.head<2>()).norm();
++                            if (error > 3.0) continue;
++                            points << key << ',' << id << ',' << uv[0] << ',' << uv[1] << ','
++                                   << it->second.x() << ',' << it->second.y() << ',' << it->second.z() << ','
++                                   << local.z() << ',' << error << '\n';
++                            ++n;
++                        }
++                        if (n) {
++                            const std::string image = std::string(export_path)+"/frames/"+std::to_string(key)+".png";
++                            if (!cv::imwrite(image,pending.front().images.at(0))) throw std::runtime_error("image write failed");
++                            const auto q=state->_imu->quat();
++                            const Eigen::Vector3d p_cam = p-R_GI.transpose()*R_IC.transpose()*camera_to_imu->pos();
++                            const Eigen::Vector4d q_cam=ov_core::rot_2_quat(R_IC*R_GI);
++                            frames << key;
++                            for (int k=0;k<3;++k) frames << ',' << p_cam[k];
++                            for (int k=0;k<4;++k) frames << ',' << q_cam[k];
++                            frames << ',' << n << '\n';
++                            last_export=camera_time;
++                        }
++                    }
++                }
++                while (motion_index < motions.size() && motions[motion_index].end < camera_time-0.000002) ++motion_index;
++                if (motion_index < motions.size() && std::abs(motions[motion_index].end-camera_time) < .000002
++                    && estimator.initialized() && std::abs(state->_timestamp-camera_time) < 1e-7) {
++                    const Motion &m=motions[motion_index];
++                    const double dt=m.end-m.start;
++                    Eigen::Vector3d accel=Eigen::Vector3d::Zero();
++                    Eigen::Vector3d gyro=Eigen::Vector3d::Zero();
++                    int count=0;
++                    const auto clock_offset = state->_calib_dt_CAMtoIMU->value()(0);
++                    for (const auto &sample: recent_imu) {
++                        if (sample.timestamp<m.start+clock_offset || sample.timestamp>m.end+clock_offset) continue;
++                        gyro+=sample.wm;
++                        accel+=sample.am;
++                        ++count;
++                    }
++                    const double pre=state->_imu->vel().norm();
++                    double gyro_error=-1, speed=-1, innovation=-1;
++                    bool used=false;
++                    if (dt>=.12 && dt<=.28 && count>=4 && m.inliers>=45 && m.inliers/m.tracked>=.58
++                        && m.error<=.8 && m.spread>=15.) {
++                        gyro/=count;
++                        accel/=count;
++                        const Eigen::Matrix3d R_CI = camera_to_imu->Rot().transpose();
++                        const Eigen::Vector3d omega = -R_CI*m.rotation/dt;
++                        gyro_error=(omega-gyro).norm()*dt;
++                        Eigen::Vector3d p_I_C=-R_CI*camera_to_imu->pos();
++                        const Eigen::Vector3d observed=-R_CI*m.translation/dt-omega.cross(p_I_C);
++                        speed=observed.norm();
++                        if (gyro_error<.04 && speed<2.5) {
++                            const Eigen::Matrix3d R_GI=state->_imu->Rot();
++                            const Eigen::Vector3d predicted=R_GI*state->_imu->vel();
++                            const Eigen::Vector3d residual=observed-predicted;
++                            innovation=residual.norm();
++                            Eigen::Matrix<double,3,6> H;
++                            H.block<3,3>(0,0)=ov_core::skew_x(predicted);
++                            H.block<3,3>(0,3)=R_GI;
++                            const double sigma=velocity_sigma*std::max(1.0,innovation/.65);
++                            const char *mode=std::getenv("CONVERGE_VELOCITY_MODE");
++                            if (m.stationary) openvins_velocity_mode(5);
++                            else if (mode) openvins_velocity_mode(std::atoi(mode));
++                            ov_msckf::StateHelper::EKFUpdate(state,{state->_imu->q(),state->_imu->v()},
++                                                          H,residual,sigma*sigma*Eigen::Matrix3d::Identity());
++                            if (m.stationary) {
++                                const Eigen::Vector3d g_i=state->_imu->Rot()*Eigen::Vector3d(0,0,9.81);
++                                const Eigen::Vector3d acc_res=accel-g_i-state->_imu->bias_a();
++                                Eigen::Matrix<double,3,6> Ja;
++                                Ja.block<3,3>(0,0)=ov_core::skew_x(g_i);
++                                Ja.block<3,3>(0,3)=Eigen::Matrix3d::Identity();
++                                if (acc_res.norm()<3.5) {
++                                    openvins_velocity_mode(6);
++                                    ov_msckf::StateHelper::EKFUpdate(state,{state->_imu->q(),state->_imu->ba()},
++                                                                Ja,acc_res,.0144*Eigen::Matrix3d::Identity());
++                                }
++                                const Eigen::Vector3d gyro_res=gyro-state->_imu->bias_g();
++                                if (gyro_res.norm()<.04) {
++                                    openvins_velocity_mode(7);
++                                    ov_msckf::StateHelper::EKFUpdate(state,{state->_imu->bg()},Eigen::Matrix3d::Identity(),
++                                                                gyro_res,.000025*Eigen::Matrix3d::Identity());
++                                }
++                            }
++                            propagator->invalidate_cache();
++                            used=true;
++                        }
++                    }
++                    if (motion_audit) motion_audit << camera_time << ',' << used << ',' << gyro_error << ',' << speed
++                                                  << ',' << pre << ',' << state->_imu->vel().norm() << ',' << innovation << '\n';
++                }
++
+                 const double duration = std::chrono::duration<double, std::milli>(
+                     std::chrono::steady_clock::now() - start).count();
+                 const bool initialized = estimator.initialized();
+@@ -133,6 +339,8 @@
+                     throw std::runtime_error("invalid or non-increasing IMU timestamp");
+                 }
+                 estimator.feed_measurement_imu(imu);
++                recent_imu.push_back(imu);
++                while (!recent_imu.empty() && imu.timestamp-recent_imu.front().timestamp>0.8) recent_imu.pop_front();
+                 last_imu = imu.timestamp;
+             } else {
+                 ov_core::CameraData camera;
+@@ -142,12 +350,16 @@
+                 }
+                 last_camera = camera.timestamp;
+                 const auto packed = camera.images.front();
+-                if (packed.cols != 1280 || packed.rows != 360)
+-                    throw std::runtime_error("expected packed stereo image");
+-                camera.sensor_ids = {0, 1};
+-                camera.images = {packed(cv::Rect(0, 0, 640, 360)).clone(),
+-                                 packed(cv::Rect(640, 0, 640, 360)).clone()};
+-                camera.masks = {cv::Mat::zeros(360, 640, CV_8UC1), cv::Mat::zeros(360, 640, CV_8UC1)};
++                if (packed.cols != 2*width || packed.rows != height)
++                    throw std::runtime_error("packed stereo image size disagrees with configured camera");
++                camera.sensor_ids = {0};
++                camera.images = {packed(cv::Rect(right_only ? width : 0, 0, width, height)).clone()};
++                camera.masks = {cv::Mat::zeros(height, width, CV_8UC1)};
++                if (cameras == 2) {
++                    camera.sensor_ids.push_back(1);
++                    camera.images.push_back(packed(cv::Rect(width, 0, width, height)).clone());
++                    camera.masks.push_back(cv::Mat::zeros(height, width, CV_8UC1));
++                }
+                 pending.push_back(std::move(camera));
+                 if (pending.size() > 120) {
+                     throw std::runtime_error("camera backlog: verify IMU availability and clock");

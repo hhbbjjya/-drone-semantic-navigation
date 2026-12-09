@@ -6,3 +6,6 @@
 # numpy 用系統版（經由 --system-site-packages）；這一行只是防止 pip 把它升到 2.x。
 # 實際載入的版本以 data/env/edge_env.json 為準，之後的里程碑新增套件時在這裡釘版本。
 numpy<2
+# N2 (edge_client.vio)：metrics 用 scipy 的 Rotation/Slerp；設定檔用 PyYAML。版本為本機 .venv 實測版本。
+scipy==1.11.4
+PyYAML==6.0.1

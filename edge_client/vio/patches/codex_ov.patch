@@ -1,0 +1,131 @@
+diff --git a/ov_msckf/src/core/VioManager.cpp b/ov_msckf/src/core/VioManager.cpp
+index 6a0d7b9..13e8643 100644
+--- a/ov_msckf/src/core/VioManager.cpp
++++ b/ov_msckf/src/core/VioManager.cpp
+@@ -20,6 +20,7 @@
+  */
+ 
+ #include "VioManager.h"
++#include "state/StateAudit.h"
+ 
+ #include "feat/Feature.h"
+ #include "feat/FeatureDatabase.h"
+@@ -294,9 +295,11 @@ void VioManager::track_image_and_update(const ov_core::CameraData &message_const
+   if (is_initialized_vio && updaterZUPT != nullptr && (!params.zupt_only_at_beginning || !has_moved_since_zupt)) {
+     // If the same state time, use the previous timestep decision
+     if (state->_timestamp != message.timestamp) {
++      trace_replay_state(*state, message.timestamp, "before_zupt_test");
+       did_zupt_update = updaterZUPT->try_update(state, message.timestamp);
+     }
+     if (did_zupt_update) {
++      trace_replay_state(*state, message.timestamp, "zupt");
+       assert(state->_timestamp == message.timestamp);
+       propagator->clean_old_imu_measurements(message.timestamp + state->_calib_dt_CAMtoIMU->value()(0) - 0.10);
+       updaterZUPT->clean_old_imu_measurements(message.timestamp + state->_calib_dt_CAMtoIMU->value()(0) - 0.10);
+@@ -337,9 +340,11 @@ void VioManager::do_feature_propagate_update(const ov_core::CameraData &message)
+   // Also augment it with a new clone!
+   // NOTE: if the state is already at the given time (can happen in sim)
+   // NOTE: then no need to prop since we already are at the desired timestep
++  trace_replay_state(*state, message.timestamp, "before_propagation");
+   if (state->_timestamp != message.timestamp) {
+     propagator->propagate_and_clone(state, message.timestamp);
+   }
++  trace_replay_state(*state, message.timestamp, "propagation");
+   rT3 = boost::posix_time::microsec_clock::local_time();
+ 
+   // If we have not reached max clones, we should just return...
+@@ -523,6 +528,7 @@ void VioManager::do_feature_propagate_update(const ov_core::CameraData &message)
+   if ((int)featsup_MSCKF.size() > state->_options.max_msckf_in_update)
+     featsup_MSCKF.erase(featsup_MSCKF.begin(), featsup_MSCKF.end() - state->_options.max_msckf_in_update);
+   updaterMSCKF->update(state, featsup_MSCKF);
++  trace_replay_state(*state, message.timestamp, "msckf", 0, 0, false, featsup_MSCKF.size());
+   propagator->invalidate_cache();
+   rT4 = boost::posix_time::microsec_clock::local_time();
+ 
+@@ -539,12 +545,14 @@ void VioManager::do_feature_propagate_update(const ov_core::CameraData &message)
+                             feats_slam_UPDATE.begin() + std::min(state->_options.max_slam_in_update, (int)feats_slam_UPDATE.size()));
+     // Do the update
+     updaterSLAM->update(state, featsup_TEMP);
++    trace_replay_state(*state, message.timestamp, "slam", 0, 0, false, featsup_TEMP.size());
+     feats_slam_UPDATE_TEMP.insert(feats_slam_UPDATE_TEMP.end(), featsup_TEMP.begin(), featsup_TEMP.end());
+     propagator->invalidate_cache();
+   }
+   feats_slam_UPDATE = feats_slam_UPDATE_TEMP;
+   rT5 = boost::posix_time::microsec_clock::local_time();
+   updaterSLAM->delayed_init(state, feats_slam_DELAYED);
++  trace_replay_state(*state, message.timestamp, "slam_init", 0, 0, false, feats_slam_DELAYED.size());
+   rT6 = boost::posix_time::microsec_clock::local_time();
+ 
+   //===================================================================================
+diff --git a/ov_msckf/src/update/UpdaterMSCKF.cpp b/ov_msckf/src/update/UpdaterMSCKF.cpp
+index 9a00ade..e28487c 100644
+--- a/ov_msckf/src/update/UpdaterMSCKF.cpp
++++ b/ov_msckf/src/update/UpdaterMSCKF.cpp
+@@ -20,6 +20,7 @@
+  */
+ 
+ #include "UpdaterMSCKF.h"
++#include "state/StateAudit.h"
+ 
+ #include "UpdaterHelper.h"
+ 
+@@ -221,8 +222,9 @@ void UpdaterMSCKF::update(std::shared_ptr<State> state, std::vector<std::shared_
+       PRINT_WARNING(YELLOW "chi2_check over the residual limit - %d\n" RESET, (int)res.rows());
+     }
+ 
+-    // Check if we should delete or not
+-    if (chi2 > _options.chi2_multipler * chi2_check) {
++    const bool rejected = chi2 > _options.chi2_multipler * chi2_check;
++    trace_replay_state(*state, state->_timestamp, "msckf_gate", chi2, res.rows(), rejected);
++    if (rejected) {
+       (*it2)->to_delete = true;
+       it2 = feature_vec.erase(it2);
+       // PRINT_DEBUG("featid = %d\n", feat.featid);
+diff --git a/ov_msckf/src/state/StateAudit.h b/ov_msckf/src/state/StateAudit.h
+new file mode 100644
+index 0000000..84b695b
+--- /dev/null
++++ b/ov_msckf/src/state/StateAudit.h
+@@ -0,0 +1,42 @@
++#ifndef OV_MSCKF_STATE_AUDIT_H
++#define OV_MSCKF_STATE_AUDIT_H
++
++#include "state/State.h"
++
++#include <cstdlib>
++#include <fstream>
++#include <iomanip>
++#include <stdexcept>
++
++namespace ov_msckf {
++
++inline void trace_replay_state(const State &state, double camera_time, const char *stage,
++                               double nis = 0, int dof = 0, bool rejected = false, int features = 0) {
++  static const char *path = std::getenv("OPENVINS_REPLAY_STATE_TRACE");
++  if (!path)
++    return;
++
++  static std::ofstream out = [path_value = path] {
++    std::ofstream trace(path_value);
++    if (!trace)
++      throw std::runtime_error("cannot open replay state trace");
++    trace << "camera_time_s,imu_time_s,stage,px,py,pz,vx,vy,vz,qx,qy,qz,qw,bgx,bgy,bgz,bax,bay,baz,nis,dof,rejected,features\n"
++          << std::fixed << std::setprecision(12);
++    return trace;
++  }();
++
++  out << camera_time << ',' << camera_time + state._calib_dt_CAMtoIMU->value()(0) << ',' << stage;
++  const auto write_vector = [](const auto &vector) {
++    for (Eigen::Index i = 0; i < vector.size(); ++i)
++      out << ',' << vector(i);
++  };
++  write_vector(state._imu->pos());
++  write_vector(state._imu->vel());
++  write_vector(state._imu->quat());
++  write_vector(state._imu->bias_g());
++  write_vector(state._imu->bias_a());
++  out << ',' << nis << ',' << dof << ',' << rejected << ',' << features << '\n';
++}
++
++} // namespace ov_msckf
++#endif

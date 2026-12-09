@@ -1,0 +1,249 @@
+diff -ru a/ov_core/src/track/TrackKLT.cpp b/ov_core/src/track/TrackKLT.cpp
+--- a/ov_core/src/track/TrackKLT.cpp	2026-12-09 14:25:12.032000000 +0800
++++ b/ov_core/src/track/TrackKLT.cpp	2026-12-09 14:25:12.048000000 +0800
+@@ -20,6 +20,11 @@
+  */
+ 
+ #include "TrackKLT.h"
++#include <cstdlib>
++#include <fstream>
++#include <iomanip>
++#include <unordered_set>
++#include <opencv2/calib3d.hpp>
+ 
+ #include "Grider_FAST.h"
+ #include "Grider_GRID.h"
+@@ -31,6 +36,25 @@
+ 
+ using namespace ov_core;
+ 
++namespace {
++double rectified_y_gate() {
++  static const char *value = std::getenv("OPENVINS_RECTIFIED_Y_GATE");
++  return value ? std::atof(value) : 0;
++}
++bool sane_rectified_pair(const cv::Point2f &left, const cv::Point2f &right, double gate) {
++  return std::abs(left.y - right.y) <= gate && left.x - right.x > 0.2f;
++}
++void log_paired_feature(double t, size_t id, const cv::Point2f &left, const cv::Point2f &right) {
++  static const char *path = std::getenv("OPENVINS_RECTIFIED_TRACKS_CSV");
++  if (!path) return;
++  static std::ofstream stream = [path] {
++    std::ofstream stream(path);
++    stream << "camera_time_s,id,left_x,left_y,right_x,right_y\n" << std::fixed << std::setprecision(9);
++    return stream;
++  }();
++  stream << t << ',' << id << ',' << left.x << ',' << left.y << ',' << right.x << ',' << right.y << '\n';
++}
++}
+ void TrackKLT::feed_new_camera(const CameraData &message) {
+ 
+   // Error check that we have all the data
+@@ -302,6 +326,8 @@
+   std::vector<cv::KeyPoint> good_left, good_right;
+   std::vector<size_t> good_ids_left, good_ids_right;
+ 
++  std::unordered_set<size_t> incompatible_right;
++  const double y_gate = rectified_y_gate();
+   // Loop through all left points
+   for (size_t i = 0; i < pts_left_new.size(); i++) {
+     // Ensure we do not have any bad KLT tracks (i.e., points are negative)
+@@ -325,6 +351,13 @@
+       if (pts_right_new.at(index_right).pt.x < 0 || pts_right_new.at(index_right).pt.y < 0 ||
+           (int)pts_right_new.at(index_right).pt.x >= img_right.cols || (int)pts_right_new.at(index_right).pt.y >= img_right.rows)
+         continue;
++      log_paired_feature(message.timestamp, ids_left_old.at(i), pts_left_new.at(i).pt, pts_right_new.at(index_right).pt);
++      if (y_gate > 0 && !sane_rectified_pair(pts_left_new.at(i).pt, pts_right_new.at(index_right).pt, y_gate)) {
++        incompatible_right.insert(ids_left_old.at(i));
++        good_left.push_back(pts_left_new.at(i));
++        good_ids_left.push_back(ids_left_old.at(i));
++        continue;
++      }
+       good_left.push_back(pts_left_new.at(i));
+       good_right.push_back(pts_right_new.at(index_right));
+       good_ids_left.push_back(ids_left_old.at(i));
+@@ -346,7 +379,7 @@
+     // See if we have the same feature in the right
+     bool added_already = (std::find(good_ids_right.begin(), good_ids_right.end(), ids_right_old.at(i)) != good_ids_right.end());
+     // If it has not already been added as a good feature, add it as a mono track
+-    if (mask_rr[i] && !added_already) {
++    if (mask_rr[i] && !added_already && !incompatible_right.count(ids_right_old.at(i))) {
+       good_right.push_back(pts_right_new.at(i));
+       good_ids_right.push_back(ids_right_old.at(i));
+       // PRINT_DEBUG("adding to right - %u \n", ids_right_old.at(i));
+@@ -685,7 +718,9 @@
+         //  2) Otherwise we will treat this as just a monocular track of the feature
+         // TODO: we should check to see if we can combine this new feature and the one in the right
+         // TODO: seems if reject features which overlay with right features already we have very poor tracking perf
+-        if (!oob_left && !oob_right && mask[i] == 1) {
++        const double y_gate = rectified_y_gate();
++        const bool geometry_ok = y_gate <= 0 || sane_rectified_pair(pts0_new[i], pts1_new[i], y_gate);
++        if (!oob_left && !oob_right && mask[i] == 1 && geometry_ok) {
+           // update the uv coordinates
+           kpts0_new.at(i).pt = pts0_new.at(i);
+           kpts1_new.at(i).pt = pts1_new.at(i);
+diff -ru a/ov_msckf/src/state/StateHelper.cpp b/ov_msckf/src/state/StateHelper.cpp
+--- a/ov_msckf/src/state/StateHelper.cpp	2026-12-09 14:25:12.028000000 +0800
++++ b/ov_msckf/src/state/StateHelper.cpp	2026-12-09 14:25:12.040000000 +0800
+@@ -1,3 +1,5 @@
++#include <cstdlib>
++#include <fstream>
+ /*
+  * OpenVINS: An Open Platform for Visual-Inertial Research
+  * Copyright (C) 2018-2023 Patrick Geneva
+@@ -113,6 +115,13 @@
+   }
+ }
+ 
++namespace {
++thread_local int next_velocity_mode = 0;
++}
++extern "C" void openvins_velocity_mode(int mode) {
++  next_velocity_mode = mode;
++}
++
+ void StateHelper::EKFUpdate(std::shared_ptr<State> state, const std::vector<std::shared_ptr<Type>> &H_order, const Eigen::MatrixXd &H,
+                             const Eigen::VectorXd &res, const Eigen::MatrixXd &R) {
+ 
+@@ -163,7 +172,90 @@
+   // Eigen::MatrixXd K = M_a * S.inverse();
+ 
+   // Update Covariance
+-  state->_Cov.triangularView<Eigen::Upper>() -= K * M_a.transpose();
++  const int velocity_mode = next_velocity_mode;
++  next_velocity_mode = 0;
++  if (!velocity_mode) {
++    static const char *guard_limit = std::getenv("CONVERGE_POSE_GUARD");
++    if (guard_limit) {
++      const Eigen::VectorXd movement=K*res;
++      const double position=movement.segment<3>(state->_imu->p()->id()).norm();
++      const double angular=movement.segment<3>(state->_imu->q()->id()).norm();
++      static const char *frame_limit = std::getenv("CONVERGE_FRAME_POSE_BUDGET");
++      thread_local const State *owner = nullptr;
++      thread_local double stamp = -1., position_used = 0., angular_used = 0.;
++      if (owner != state.get() || stamp != state->_timestamp) {
++        owner = state.get();
++        stamp = state->_timestamp;
++        position_used = angular_used = 0.;
++      }
++      const bool exceeds_frame_budget = frame_limit &&
++          (position_used+position > std::atof(frame_limit) || angular_used+angular > .12);
++      if (position>std::atof(guard_limit) || angular>.12 || exceeds_frame_budget || !std::isfinite(position+angular)) {
++        static const char *log_file=std::getenv("CONVERGE_POSE_GUARD_LOG");
++        if(log_file){
++          static std::ofstream log=[]{
++            std::ofstream f(log_file);
++            f << "camera_s,position_innovation_m,orientation_innovation_rad" << std::endl;
++            f.precision(15);
++            return f;
++          }();
++          log << state->_timestamp << ',' << position << ',' << angular << std::endl;
++        }
++        return;
++      }
++      position_used += position;
++      angular_used += angular;
++    }
++  }
++  if (velocity_mode) {
++    if (velocity_mode == 1 || velocity_mode == 2) {
++      const int v_id=state->_imu->v()->id();
++      const int ba_id=state->_imu->ba()->id();
++      const Eigen::MatrixXd v_rows=K.middleRows(v_id,3);
++      const Eigen::MatrixXd ba_rows=K.middleRows(ba_id,3);
++      K.setZero();
++      K.middleRows(v_id,3)=v_rows;
++      if (velocity_mode == 2) K.middleRows(ba_id,3)=ba_rows;
++    }
++    if (velocity_mode == 4) {
++      const int v_id=state->_imu->v()->id();
++      K.setZero();
++      K.middleRows(v_id,3) = .45 * state->_imu->Rot().transpose();
++    }
++    if (velocity_mode == 5) {
++      const int v_id=state->_imu->v()->id();
++      K.setZero();
++      K.middleRows(v_id,3) = state->_imu->Rot().transpose();
++    }
++    if (velocity_mode == 6 || velocity_mode == 7) {
++      const int id=velocity_mode == 6 ? state->_imu->ba()->id() : state->_imu->bg()->id();
++      K.setZero();
++      K.middleRows(id,3) = (velocity_mode==6 ? .11 : .04)*Eigen::Matrix3d::Identity();
++    }
++    const auto cap = [&](const std::shared_ptr<Type> &var, double bound) {
++      auto rows=K.middleRows(var->id(),var->size());
++      const double d=(rows*res).norm();
++      if (d>bound) rows*=bound/d;
++    };
++    cap(state->_imu->q(),.004);
++    if (velocity_mode != 5) cap(state->_imu->v(),.35);
++    cap(state->_imu->ba(),velocity_mode==6 ? .035 : .004);
++    cap(state->_imu->bg(),.0002);
++    cap(state->_imu->p(),.06);
++    if (velocity_mode == 3) {
++      const double p_delta=(K.middleRows(state->_imu->p()->id(),3)*res).norm();
++      if (p_delta>.04) {
++        const double ratio=.04/p_delta;
++        const int end=state->_imu->id()+state->_imu->size();
++        K.bottomRows(K.rows()-end)*=ratio;
++      }
++    }
++    const Eigen::MatrixXd KM=K*M_a.transpose();
++    const Eigen::MatrixXd correction=K*S.selfadjointView<Eigen::Upper>()*K.transpose();
++    state->_Cov.triangularView<Eigen::Upper>() += correction-KM-KM.transpose();
++  } else {
++    state->_Cov.triangularView<Eigen::Upper>() -= K * M_a.transpose();
++  }
+   state->_Cov = state->_Cov.selfadjointView<Eigen::Upper>();
+   // Cov -= K * M_a.transpose();
+   // Cov = 0.5*(Cov+Cov.transpose());
+diff -ru a/ov_msckf/src/update/UpdaterMSCKF.cpp b/ov_msckf/src/update/UpdaterMSCKF.cpp
+--- a/ov_msckf/src/update/UpdaterMSCKF.cpp	2026-12-09 14:25:12.032000000 +0800
++++ b/ov_msckf/src/update/UpdaterMSCKF.cpp	2026-12-09 14:25:12.052000000 +0800
+@@ -20,6 +20,7 @@
+  */
+ 
+ #include "UpdaterMSCKF.h"
++#include "state/StateAudit.h"
+ 
+ #include "UpdaterHelper.h"
+ 
+@@ -65,6 +66,8 @@
+   boost::posix_time::ptime rT0, rT1, rT2, rT3, rT4, rT5;
+   rT0 = boost::posix_time::microsec_clock::local_time();
+ 
++  trace_replay_state(*state, state->_timestamp, "msckf_candidates", 0, 0, false, feature_vec.size());
++
+   // 0. Get all timestamps our clones are at (and thus valid measurement times)
+   std::vector<double> clonetimes;
+   for (const auto &clone_imu : state->_clones_IMU) {
+@@ -94,6 +97,8 @@
+   }
+   rT1 = boost::posix_time::microsec_clock::local_time();
+ 
++  trace_replay_state(*state, state->_timestamp, "msckf_with_clones", 0, 0, false, feature_vec.size());
++
+   // 2. Create vector of cloned *CAMERA* poses at each of our clone timesteps
+   std::unordered_map<size_t, std::unordered_map<double, FeatureInitializer::ClonePose>> clones_cam;
+   for (const auto &clone_calib : state->_calib_IMUtoCAM) {
+@@ -142,6 +147,8 @@
+   }
+   rT2 = boost::posix_time::microsec_clock::local_time();
+ 
++  trace_replay_state(*state, state->_timestamp, "msckf_triangulated", 0, 0, false, feature_vec.size());
++
+   // Calculate the max possible measurement size
+   size_t max_meas_size = 0;
+   for (size_t i = 0; i < feature_vec.size(); i++) {
+@@ -221,8 +228,9 @@
+       PRINT_WARNING(YELLOW "chi2_check over the residual limit - %d\n" RESET, (int)res.rows());
+     }
+ 
+-    // Check if we should delete or not
+-    if (chi2 > _options.chi2_multipler * chi2_check) {
++    const bool rejected = chi2 > _options.chi2_multipler * chi2_check;
++    trace_replay_state(*state, state->_timestamp, "msckf_gate", chi2, res.rows(), rejected);
++    if (rejected) {
+       (*it2)->to_delete = true;
+       it2 = feature_vec.erase(it2);
+       // PRINT_DEBUG("featid = %d\n", feat.featid);

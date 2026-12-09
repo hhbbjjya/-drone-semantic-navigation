@@ -1,0 +1,31 @@
+# N2: offline OpenVINS replay of hallway-aligned. Read by edge_client.vio.* (not an ExperimentConfig:
+# VIO is not one of the Stage 0-3 experiments; see docs/n2_vio_offline.md).
+recording: ~/Documents/Codex/2026-12-02/g/outputs/hallway-aligned        # read-only
+calibration: ~/Documents/Codex/2026-11-16/agents-md-codex-uav-vio-to/outputs/slam/imx477-calibration/calibration_rectified.json
+codex_config_dir: ~/Documents/Codex/2026-12-02/g/work/converge/original-.15-frameguard   # source of the A config (copied, never edited)
+output_root: outputs/n2
+
+conversion:                      # identical to Codex make_openvins_bench_bag.py + stereo-convert.py
+  start_camera_sec: 4.0          # Codex: --start-camera-sec 4
+  end_trim_sec: 1.0              # Codex: last camera - 1 s
+  imu_margin_sec: 0.5            # Codex: IMU kept within +-0.5 s of the camera window
+  imu_source: [1, 1, 0]          # sysid, compid, imu_id
+  imu_fields_mask: 63            # all accel+gyro axes fresh
+  imu_receipt_gate_ms: 100       # |receipt - mapped source| < 100 ms
+  stereo_max_skew_us: 100        # reject pairs with |SOF_R - SOF_L| > 100 us; never reuse a right frame
+
+runner:
+  binary: ~/thirdparty/build/ov_replay/ov_replay
+  sysroot_lib: ~/thirdparty/sysroot/usr/lib/aarch64-linux-gnu   # LD_LIBRARY_PATH for ceres deps
+  num_opencv_threads: 1          # Codex runner forces 1 (overrides yaml)
+
+evaluation:
+  corridor_window_s: [50.0, 250.0]     # seconds from first recorded left SOF
+  rotation_window_s: 1.0
+  rotation_threshold_deg: 1.5
+  realtime_budget_ms: 33.3
+  # Revisit: Codex's 27 stereo-verified desk pairs (converge/original-metric-revisit.json), see metrics.py.
+
+variants:
+  A: {}                          # exactly Codex's yaml
+  B: {imu0.update_rate: 50.0}    # only change: IMU rate 200 -> 50 Hz (actual HIGHRES_IMU rate)
