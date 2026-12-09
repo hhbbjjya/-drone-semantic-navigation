@@ -1,0 +1,29 @@
+# N2c: horizontal-translation checks independent of SG2Loc (edge_client.vio.closure_check).
+# All times are seconds from the first recorded left SOF (same base as N2/N2b), mapped to the nearest frame.
+n2_config: edge_client/configs/vio_n2.yaml
+n2_run: outputs/n2/n2_A_20261209T063525Z
+n2b_keyframes: outputs/n2b/n2b_A_time_1s_20261209T065041Z/query_packets.jsonl   # 1 s keyframes (N2b)
+output_root: outputs/n2c
+
+door:                    # lab door: leave (t_in) and return (t_out); chosen from images, see the collages
+  status: candidate      # -> "confirmed" after a human checks door_in.jpg / door_out.jpg
+  t_in_s: 54.0           # first frame looking out through the opened doorway into the corridor (outbound)
+  t_out_s: 245.5         # back at the same door from the corridor side, door being opened
+  width_uncertainty_m: 0.5        # task: the walker may pass the door +-0.5 m apart
+  side_offset_m: 1.0              # added by N2c: t_in is inside the doorway, t_out in front of the door outside
+
+landmarks:               # outbound fixed objects; t_s = last frame in which the object still touches the image edge
+  - {id: D1, t_s: 54.0, side: door, what: "實驗室門（去程穿過門口的位置，同 t_in）"}
+  - {id: D2, t_s: 62.0, side: right, what: "右牆高處深色告示板（貼有標籤，離實驗室門不遠）"}
+  - {id: D3, t_s: 74.0, side: left, what: "左牆高處小型箱體（有兩個指示燈，旁邊是一扇向走廊開的門）"}
+  - {id: D4, t_s: 99.5, side: left, what: "左牆低扶手的起點（靠實驗室那一端）"}
+  - {id: D5, t_s: 125.0, side: left, what: "走廊盡頭：左牆結束、樓梯欄杆開始處（走廊轉入大廳）"}
+
+measured_pairs: null     # phase 2, filled by a human from a laser range finder, e.g. {"D3-D5": 31.20}
+corridor_width_m: null   # phase 2, from a human; null = not measured
+
+per_step_threshold_m: 0.05      # SG2Loc translation noise assumption (do not change)
+collage:
+  door_half_window_s: 2.0
+  door_step_s: 0.25
+  landmark_offsets_s: [-1.0, -0.5, 0.0, 0.5, 1.0]
